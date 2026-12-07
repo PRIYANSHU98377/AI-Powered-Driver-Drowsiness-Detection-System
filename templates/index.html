@@ -1,0 +1,1060 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Driver Drowsiness Monitor</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1120;
+      --card: #131c31;
+      --text: #f1f5f9;
+      --mut: #94a3b8;
+      --line: #26344d;
+      --kpi: #0f172a;
+      --head: #111c34;
+      --accent: #38bdf8;
+      --green: #15803d;
+      --green-soft: rgba(21, 128, 61, 0.22);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.22);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.22);
+      --grey: #475569;
+      --radius: 12px;
+      accent-color: var(--accent);
+      scrollbar-color: #475569 var(--kpi);
+    }
+
+    :root[data-theme="light"] {
+      color-scheme: light;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #172033;
+      --mut: #64748b;
+      --line: #cbd5e1;
+      --kpi: #f8fafc;
+      --head: #e2e8f0;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      min-height: 100dvh;
+    }
+
+    header {
+      background: var(--head);
+      border-bottom: 1px solid var(--line);
+      padding: 0.9rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: clamp(1.05rem, 0.9rem + 0.8vw, 1.35rem);
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .conn-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-size: 0.8rem;
+      color: var(--mut);
+      background: var(--kpi);
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 0.35rem 0.75rem;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--grey);
+      flex-shrink: 0;
+    }
+
+    .dot.ok { background: #22c55e; }
+    .dot.warn { background: #f59e0b; }
+    .dot.err { background: #ef4444; }
+
+    button, .btn {
+      font: inherit;
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--kpi);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0.55rem 0.9rem;
+      min-height: 44px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      text-decoration: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+
+    button:hover, .btn:hover {
+      background: var(--head);
+      border-color: var(--line);
+    }
+
+    .btn-primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #ffffff;
+    }
+
+    .btn-primary:hover {
+      background: #0369a1;
+      border-color: #38bdf8;
+    }
+
+    :where(a, button, input, select):focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    main {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 1rem;
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      min-width: 0;
+    }
+
+    .card-header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.65rem;
+    }
+
+    .card h2 {
+      margin: 0;
+      font-size: 0.85rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--mut);
+      font-weight: 700;
+    }
+
+    .col-cam { grid-column: span 6; }
+    .col-status { grid-column: span 6; }
+    .col-events { grid-column: span 7; }
+    .col-settings { grid-column: span 5; }
+    .col-wide { grid-column: 1 / -1; }
+
+    @media (max-width: 960px) {
+      .col-cam, .col-status, .col-events, .col-settings {
+        grid-column: 1 / -1;
+      }
+    }
+
+    @media (max-width: 600px) {
+      main {
+        padding: 0.75rem;
+        gap: 0.75rem;
+      }
+      header {
+        padding: 0.75rem 1rem;
+      }
+    }
+
+    .video-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+      border: 1px solid var(--line);
+    }
+
+    .video-frame img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    #badge {
+      font-size: clamp(1.5rem, 1.2rem + 1.4vw, 2.25rem);
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      padding: 1.15rem 1rem;
+      border-radius: 10px;
+      text-align: center;
+      background: var(--grey);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      transition: background-color 0.2s ease;
+    }
+
+    #badge.AWAKE { background: var(--green); }
+    #badge.DROWSY { background: var(--amber); color: #111827; }
+    #badge.SLEEPING {
+      background: var(--red);
+      animation: sleepFlash 0.55s ease-in-out infinite alternate;
+    }
+    #badge.NO_FACE { background: var(--grey); }
+
+    @keyframes sleepFlash {
+      from { opacity: 1; box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.65); }
+      to { opacity: 0.45; box-shadow: 0 0 22px 4px rgba(220, 38, 38, 0.45); }
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem;
+    }
+
+    @media (min-width: 1200px) {
+      .kpis {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+      }
+    }
+
+    .kpi {
+      background: var(--kpi);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0.8rem 0.65rem;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 0.2rem;
+    }
+
+    .kpi strong {
+      font-size: 1.35rem;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .kpi span {
+      font-size: 0.78rem;
+      color: var(--mut);
+    }
+
+    .kpi strong.status-ok { color: #4ade80; }
+    .kpi strong.status-off { color: #f87171; }
+
+    .controls-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .select-group {
+      display: flex;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .select-group label {
+      font-size: 0.82rem;
+      color: var(--mut);
+      white-space: nowrap;
+    }
+
+    select, input[type="number"] {
+      font: inherit;
+      font-size: max(1rem, 1em);
+      color: var(--text);
+      background: var(--kpi);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 0.45rem 0.65rem;
+      min-height: 44px;
+    }
+
+    @media (pointer: coarse) {
+      button, .btn, select, input[type="number"] {
+        min-height: 48px;
+      }
+    }
+
+    .chart-box {
+      position: relative;
+      width: 100%;
+      height: 260px;
+    }
+
+    @media (max-width: 600px) {
+      .chart-box {
+        height: 220px;
+      }
+    }
+
+    .table-wrapper {
+      overflow: auto;
+      max-inline-size: 100%;
+      max-block-size: 320px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--kpi);
+      container-type: inline-size;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: separate;
+      border-spacing: 0;
+      font-size: 0.88rem;
+    }
+
+    thead th {
+      position: sticky;
+      inset-block-start: 0;
+      z-index: 1;
+      background: var(--head);
+      color: var(--mut);
+      font-weight: 600;
+      text-align: left;
+      padding: 0.65rem 0.75rem;
+      border-bottom: 1px solid var(--line);
+    }
+
+    tbody td {
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--line);
+      font-variant-numeric: tabular-nums;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .state-chip {
+      display: inline-block;
+      padding: 0.15rem 0.55rem;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 700;
+    }
+
+    .state-chip.SLEEPING {
+      background: var(--red-soft);
+      color: #fca5a5;
+    }
+
+    .state-chip.DROWSY {
+      background: var(--amber-soft);
+      color: #fcd34d;
+    }
+
+    .empty-row td {
+      color: var(--mut);
+      text-align: center;
+      padding: 1.5rem 0.75rem;
+    }
+
+    @container (width < 360px) {
+      table, thead, tbody, tr, th, td {
+        display: block;
+      }
+      thead {
+        display: none;
+      }
+      tbody tr {
+        padding: 0.5rem 0.75rem;
+        border-bottom: 1px solid var(--line);
+      }
+      tbody td {
+        border-bottom: none;
+        padding: 0.2rem 0;
+        display: flex;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+      tbody td:nth-child(1)::before { content: "Time"; color: var(--mut); }
+      tbody td:nth-child(2)::before { content: "State"; color: var(--mut); }
+      tbody td:nth-child(3)::before { content: "EAR"; color: var(--mut); }
+      tbody tr.empty-row td { display: block; text-align: center; }
+      tbody tr.empty-row td::before { content: none; }
+    }
+
+    .settings-form {
+      display: flex;
+      flex-direction: column;
+      gap: 0.9rem;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+    }
+
+    .field label {
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: var(--mut);
+    }
+
+    .form-footer {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    #settings-msg {
+      font-size: 0.85rem;
+      min-height: 1.25em;
+    }
+
+    #settings-msg.ok { color: #4ade80; }
+    #settings-msg.err { color: #f87171; }
+
+    .audio-note {
+      font-size: 0.78rem;
+      color: var(--mut);
+    }
+
+    .visually-hidden {
+      position: absolute;
+      clip-path: inset(50%);
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      margin: -1px;
+      padding: 0;
+      border: 0;
+      white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>AI Powered Driver Drowsiness Detection System</h1>
+    <div class="header-actions">
+      <span class="conn-pill" id="api-conn">
+        <span class="dot" id="api-dot" aria-hidden="true"></span>
+        <span id="api-label">Connecting...</span>
+      </span>
+      <button type="button" id="mute-btn" aria-pressed="false">
+        <span id="mute-icon" aria-hidden="true">&#128266;</span>
+        <span id="mute-text">Sound On</span>
+      </button>
+      <button type="button" id="test-beep-btn">Test Beep</button>
+      <button type="button" id="theme-btn">Light mode</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card col-cam" aria-labelledby="cam-heading">
+      <div class="card-header">
+        <h2 id="cam-heading">Live Camera Feed</h2>
+        <span class="audio-note" id="cam-status">Streaming /video_feed</span>
+      </div>
+      <div class="video-frame">
+        <img id="video-feed" src="/video_feed" alt="Live webcam feed with eye aspect ratio overlay">
+      </div>
+    </section>
+
+    <section class="card col-status" aria-labelledby="status-heading">
+      <div class="card-header">
+        <h2 id="status-heading">Driver Status &amp; KPIs</h2>
+        <span class="audio-note" id="audio-hint">Tap Sound On or Test Beep to unlock browser audio</span>
+      </div>
+      <div id="badge" class="NO_FACE" role="status" aria-live="polite">NO FACE</div>
+      <div class="kpis">
+        <div class="kpi">
+          <strong id="ear">--</strong>
+          <span>Current EAR</span>
+        </div>
+        <div class="kpi">
+          <strong id="today">0</strong>
+          <span>Sleep alerts today</span>
+        </div>
+        <div class="kpi">
+          <strong id="ard" class="status-off">Offline</strong>
+          <span>Arduino UNO</span>
+        </div>
+        <div class="kpi">
+          <strong id="uptime">00:00:00</strong>
+          <span>System uptime</span>
+        </div>
+      </div>
+      <p class="audio-note" id="location-status" role="status" aria-live="polite">
+        Waiting for location permission...
+      </p>
+    </section>
+
+    <section class="card col-wide" aria-labelledby="line-heading">
+      <div class="card-header">
+        <h2 id="line-heading">Live Eye Aspect Ratio (Last 60 Seconds)</h2>
+        <span class="audio-note">Threshold: <strong id="thresh-readout">0.21</strong></span>
+      </div>
+      <div class="chart-box">
+        <canvas id="c2" aria-label="Live Eye Aspect Ratio line chart over the last 60 seconds"></canvas>
+      </div>
+    </section>
+
+    <section class="card col-wide" aria-labelledby="bar-heading">
+      <div class="card-header">
+        <h2 id="bar-heading">Drowsy &amp; Sleeping Detections vs Time</h2>
+        <div class="controls-row">
+          <div class="select-group">
+            <label for="bucket-select">Bucket</label>
+            <select id="bucket-select" name="bucket">
+              <option value="5">5 min</option>
+              <option value="15" selected>15 min</option>
+              <option value="30">30 min</option>
+              <option value="60">60 min</option>
+            </select>
+          </div>
+          <div class="select-group">
+            <label for="range-select">Range</label>
+            <select id="range-select" name="hours">
+              <option value="1">1 h</option>
+              <option value="6" selected>6 h</option>
+              <option value="24">24 h</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="chart-box">
+        <canvas id="c1" aria-label="Bar chart of drowsy and sleeping detections over time"></canvas>
+      </div>
+    </section>
+
+    <section class="card col-events" aria-labelledby="events-heading">
+      <div class="card-header">
+        <h2 id="events-heading">Recent Drowsy / Sleeping Events</h2>
+        <a id="csv-btn" class="btn" href="/api/events?format=csv" download="drowsiness_events.csv">
+          Download CSV
+        </a>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="events-heading" class="table-wrapper">
+        <table>
+          <caption class="visually-hidden">Recent drowsy and sleeping detection events</caption>
+          <thead>
+            <tr>
+              <th scope="col">Time</th>
+              <th scope="col">State</th>
+              <th scope="col">EAR</th>
+            </tr>
+          </thead>
+          <tbody id="ev">
+            <tr class="empty-row"><td colspan="3">No drowsy or sleeping events recorded yet.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card col-settings" aria-labelledby="settings-heading">
+      <div class="card-header">
+        <h2 id="settings-heading">Runtime Detection Settings</h2>
+      </div>
+      <form id="settings-form" class="settings-form" aria-labelledby="settings-heading" novalidate>
+        <div class="field">
+          <label for="ear-threshold">EAR Threshold</label>
+          <input id="ear-threshold" name="ear_threshold" type="number" step="0.01" min="0.05" max="0.50" required aria-describedby="ear-help">
+          <span id="ear-help" class="hint">Range 0.05 - 0.50 (default 0.21; ~75% of open-eye EAR).</span>
+        </div>
+
+        <div class="field">
+          <label for="warn-seconds">Warning Seconds (DROWSY)</label>
+          <input id="warn-seconds" name="warn_seconds" type="number" step="0.1" min="0.2" max="30.0" required aria-describedby="warn-help">
+          <span id="warn-help" class="hint">Seconds with eyes closed before DROWSY warning (0.2 - 30.0 s).</span>
+        </div>
+
+        <div class="field">
+          <label for="sleep-seconds">Sleep Seconds (SLEEPING)</label>
+          <input id="sleep-seconds" name="sleep_seconds" type="number" step="0.1" min="0.5" max="60.0" required aria-describedby="sleep-help">
+          <span id="sleep-help" class="hint">Seconds with eyes closed before SLEEPING alarm (&ge; warning seconds).</span>
+        </div>
+
+        <div class="form-footer">
+          <button type="submit" class="btn-primary" id="save-settings-btn">Apply Settings</button>
+          <span id="settings-msg" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const barChart = new Chart(document.getElementById('c1'), {
+      type: 'bar',
+      data: {
+        labels: [],
+        datasets: [
+          { label: 'Sleeping', data: [], backgroundColor: '#ef4444', borderRadius: 4 },
+          { label: 'Drowsy', data: [], backgroundColor: '#f59e0b', borderRadius: 4 }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { labels: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim() } }
+        },
+        scales: {
+          x: {
+            ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim(), maxRotation: 0, autoSkip: true },
+            grid: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() }
+          },
+          y: {
+            beginAtZero: true,
+            ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim(), stepSize: 1, precision: 0 },
+            grid: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() }
+          }
+        }
+      }
+    });
+
+    const lineChart = new Chart(document.getElementById('c2'), {
+      type: 'line',
+      data: {
+        labels: [],
+        datasets: [
+          {
+            label: 'EAR',
+            data: [],
+            borderColor: '#38bdf8',
+            backgroundColor: 'rgba(56, 189, 248, 0.12)',
+            borderWidth: 2,
+            tension: 0.25,
+            pointRadius: 0,
+            spanGaps: false
+          },
+          {
+            label: 'Threshold',
+            data: [],
+            borderColor: '#ef4444',
+            borderDash: [6, 4],
+            borderWidth: 2,
+            pointRadius: 0
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: false,
+        plugins: {
+          legend: { labels: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim() } }
+        },
+        scales: {
+          x: {
+            ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim(), maxTicksLimit: 10 },
+            grid: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() }
+          },
+          y: {
+            min: 0,
+            max: 0.5,
+            ticks: { color: getComputedStyle(document.documentElement).getPropertyValue('--mut').trim() },
+            grid: { color: getComputedStyle(document.documentElement).getPropertyValue('--line').trim() }
+          }
+        }
+      }
+    });
+
+    const themeButton = document.getElementById('theme-btn');
+    const themeRoot = document.documentElement;
+    const savedTheme = localStorage.getItem('dd_theme');
+    themeRoot.dataset.theme = savedTheme === 'light' ? 'light' : 'dark';
+
+    function updateTheme() {
+      const isLight = themeRoot.dataset.theme === 'light';
+      const styles = getComputedStyle(themeRoot);
+      const textColor = styles.getPropertyValue('--text').trim();
+      const mutedColor = styles.getPropertyValue('--mut').trim();
+      const gridColor = styles.getPropertyValue('--line').trim();
+      themeButton.textContent = isLight ? 'Night mode' : 'Light mode';
+
+      for (const chart of [barChart, lineChart]) {
+        chart.options.plugins.legend.labels.color = mutedColor;
+        chart.options.scales.x.ticks.color = mutedColor;
+        chart.options.scales.x.grid.color = gridColor;
+        chart.options.scales.y.ticks.color = mutedColor;
+        chart.options.scales.y.grid.color = gridColor;
+        chart.options.color = textColor;
+        chart.update();
+      }
+    }
+
+    themeButton.addEventListener('click', () => {
+      themeRoot.dataset.theme =
+        themeRoot.dataset.theme === 'light' ? 'dark' : 'light';
+      localStorage.setItem('dd_theme', themeRoot.dataset.theme);
+      updateTheme();
+    });
+    updateTheme();
+
+    // Audio alert using Web Audio API (no external audio files required)
+    let audioCtx = null;
+    let isMuted = localStorage.getItem('dd_muted') === 'true';
+    let prevState = null;
+
+    const muteBtn = document.getElementById('mute-btn');
+    const muteIcon = document.getElementById('mute-icon');
+    const muteText = document.getElementById('mute-text');
+    const audioHint = document.getElementById('audio-hint');
+
+    function updateMuteUI() {
+      muteBtn.setAttribute('aria-pressed', String(isMuted));
+      muteIcon.textContent = isMuted ? '\u{1F507}' : '\u{1F50A}';
+      muteText.textContent = isMuted ? 'Muted' : 'Sound On';
+    }
+
+    function ensureAudioContext() {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return null;
+      if (!audioCtx) {
+        audioCtx = new Ctx();
+      }
+      if (audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      if (audioCtx.state === 'running') {
+        audioHint.textContent = 'Audio alarm ready';
+      }
+      return audioCtx;
+    }
+
+    function playSleepBeep() {
+      if (isMuted) return;
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      // Three rapid high-urgency tones
+      for (let i = 0; i < 3; i++) {
+        const start = now + i * 0.22;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(i % 2 === 0 ? 880 : 660, start);
+        gain.gain.setValueAtTime(0.001, start);
+        gain.gain.exponentialRampToValueAtTime(0.2, start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.17);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(start);
+        osc.stop(start + 0.18);
+      }
+    }
+
+    muteBtn.addEventListener('click', () => {
+      isMuted = !isMuted;
+      localStorage.setItem('dd_muted', String(isMuted));
+      updateMuteUI();
+      if (!isMuted) {
+        ensureAudioContext();
+      }
+    });
+
+    document.getElementById('test-beep-btn').addEventListener('click', () => {
+      ensureAudioContext();
+      if (isMuted) {
+        isMuted = false;
+        localStorage.setItem('dd_muted', 'false');
+        updateMuteUI();
+      }
+      playSleepBeep();
+    });
+
+    document.addEventListener('pointerdown', () => ensureAudioContext(), { once: true });
+    document.addEventListener('keydown', () => ensureAudioContext(), { once: true });
+    updateMuteUI();
+
+    function formatUptime(secs) {
+      const total = Math.max(0, Number(secs) || 0);
+      const h = Math.floor(total / 3600);
+      const m = Math.floor((total % 3600) / 60);
+      const s = total % 60;
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${pad(h)}:${pad(m)}:${pad(s)}`;
+    }
+
+    const locationStatus = document.getElementById('location-status');
+
+    function requestLocation() {
+      if (!navigator.geolocation) {
+        locationStatus.textContent = 'Location is not available in this browser.';
+        return;
+      }
+
+      navigator.geolocation.getCurrentPosition(async (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        try {
+          const res = await fetch('/api/location', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              lat: latitude,
+              lon: longitude,
+              acc: accuracy
+            })
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          locationStatus.textContent =
+            `Location sent with alerts: ${latitude.toFixed(5)}, ` +
+            `${longitude.toFixed(5)} (about ${Math.round(accuracy)} m)`;
+        } catch (err) {
+          locationStatus.textContent = 'Could not send the current location.';
+        }
+      }, (error) => {
+        if (error.code === error.PERMISSION_DENIED) {
+          locationStatus.textContent =
+            'Location permission is blocked. Allow location access to include it with alerts.';
+        } else {
+          locationStatus.textContent = 'Could not get the current location.';
+        }
+      }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 0 });
+    }
+
+    requestLocation();
+    setInterval(requestLocation, 60000);
+
+    const earInput = document.getElementById('ear-threshold');
+    const warnInput = document.getElementById('warn-seconds');
+    const sleepInput = document.getElementById('sleep-seconds');
+    let settingsInitialized = false;
+
+    function syncSettingsInputs(thresh, warn, sleep, force = false) {
+      const editing = [earInput, warnInput, sleepInput].includes(document.activeElement);
+      if (!force && (settingsInitialized || editing)) return;
+      if (thresh !== undefined && thresh !== null) earInput.value = thresh;
+      if (warn !== undefined && warn !== null) warnInput.value = warn;
+      if (sleep !== undefined && sleep !== null) sleepInput.value = sleep;
+      settingsInitialized = true;
+    }
+
+    async function pollStatus() {
+      const dot = document.getElementById('api-dot');
+      const label = document.getElementById('api-label');
+      try {
+        const res = await fetch('/api/status');
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const s = await res.json();
+
+        dot.className = s.camera_ok === false ? 'dot warn' : 'dot ok';
+        label.textContent = s.camera_ok === false ? 'Live (No Camera)' : 'Live';
+
+        const badge = document.getElementById('badge');
+        if (s.state !== prevState) {
+          badge.textContent = s.state.replace('_', ' ');
+          badge.className = s.state;
+          if (s.state === 'SLEEPING') {
+            playSleepBeep();
+          }
+          prevState = s.state;
+        }
+
+        document.getElementById('ear').textContent =
+          s.ear !== null && s.ear !== undefined ? Number(s.ear).toFixed(3) : '--';
+        document.getElementById('today').textContent = s.today ?? 0;
+
+        const ardEl = document.getElementById('ard');
+        ardEl.textContent = s.arduino ? 'Connected' : 'Offline';
+        ardEl.className = s.arduino ? 'status-ok' : 'status-off';
+
+        document.getElementById('uptime').textContent = formatUptime(s.uptime);
+        document.getElementById('thresh-readout').textContent = Number(s.threshold).toFixed(2);
+        syncSettingsInputs(s.threshold, s.warn_seconds, s.sleep_seconds);
+
+        lineChart.data.labels = (s.ear_hist || []).map((p) => p.t);
+        lineChart.data.datasets[0].data = (s.ear_hist || []).map((p) => p.ear);
+        lineChart.data.datasets[1].data = (s.ear_hist || []).map(() => s.threshold);
+        lineChart.update();
+      } catch (err) {
+        dot.className = 'dot err';
+        label.textContent = 'Disconnected';
+      }
+    }
+
+    const bucketSelect = document.getElementById('bucket-select');
+    const rangeSelect = document.getElementById('range-select');
+
+    async function pollStatsAndEvents() {
+      try {
+        const bucket = encodeURIComponent(bucketSelect.value);
+        const hours = encodeURIComponent(rangeSelect.value);
+        const [statsRes, eventsRes] = await Promise.all([
+          fetch(`/api/stats?bucket=${bucket}&hours=${hours}`),
+          fetch('/api/events')
+        ]);
+
+        if (statsRes.ok) {
+          const d = await statsRes.json();
+          barChart.data.labels = d.labels || [];
+          barChart.data.datasets[0].data = d.sleeping || [];
+          barChart.data.datasets[1].data = d.drowsy || [];
+          barChart.update();
+        }
+
+        if (eventsRes.ok) {
+          const events = await eventsRes.json();
+          renderEvents(events);
+        }
+      } catch (err) {
+        // Keep last rendered data during transient polling failures
+      }
+    }
+
+    function renderEvents(events) {
+      const tbody = document.getElementById('ev');
+      tbody.textContent = '';
+      if (!events || events.length === 0) {
+        const tr = document.createElement('tr');
+        tr.className = 'empty-row';
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.textContent = 'No drowsy or sleeping events recorded yet.';
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        return;
+      }
+
+      for (const e of events) {
+        const tr = document.createElement('tr');
+
+        const tdTime = document.createElement('td');
+        tdTime.textContent = e.time;
+
+        const tdState = document.createElement('td');
+        const chip = document.createElement('span');
+        chip.className = `state-chip ${e.state}`;
+        chip.textContent = e.state;
+        tdState.appendChild(chip);
+
+        const tdEar = document.createElement('td');
+        tdEar.textContent = e.ear !== null && e.ear !== undefined ? Number(e.ear).toFixed(3) : '--';
+
+        tr.append(tdTime, tdState, tdEar);
+        tbody.appendChild(tr);
+      }
+    }
+
+    bucketSelect.addEventListener('change', pollStatsAndEvents);
+    rangeSelect.addEventListener('change', pollStatsAndEvents);
+
+    // Settings form submission
+    const settingsForm = document.getElementById('settings-form');
+    const settingsMsg = document.getElementById('settings-msg');
+    const saveBtn = document.getElementById('save-settings-btn');
+
+    settingsForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      settingsMsg.textContent = '';
+      settingsMsg.className = '';
+
+      const earVal = parseFloat(earInput.value);
+      const warnVal = parseFloat(warnInput.value);
+      const sleepVal = parseFloat(sleepInput.value);
+
+      if ([earVal, warnVal, sleepVal].some((v) => Number.isNaN(v))) {
+        settingsMsg.textContent = 'Please enter valid numbers for all fields.';
+        settingsMsg.className = 'err';
+        return;
+      }
+      if (sleepVal < warnVal) {
+        settingsMsg.textContent = 'Sleep seconds must be at least warning seconds.';
+        settingsMsg.className = 'err';
+        sleepInput.focus();
+        return;
+      }
+
+      saveBtn.disabled = true;
+      try {
+        const res = await fetch('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            ear_threshold: earVal,
+            warn_seconds: warnVal,
+            sleep_seconds: sleepVal
+          })
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          settingsMsg.textContent = body.error || 'Failed to update settings.';
+          settingsMsg.className = 'err';
+          return;
+        }
+        syncSettingsInputs(body.ear_threshold, body.warn_seconds, body.sleep_seconds, true);
+        document.getElementById('thresh-readout').textContent = Number(body.ear_threshold).toFixed(2);
+        settingsMsg.textContent = 'Settings applied.';
+        settingsMsg.className = 'ok';
+        pollStatus();
+      } catch (err) {
+        settingsMsg.textContent = 'Network error while saving settings.';
+        settingsMsg.className = 'err';
+      } finally {
+        saveBtn.disabled = false;
+      }
+    });
+
+    // Video feed resilience
+    const videoImg = document.getElementById('video-feed');
+    const camStatus = document.getElementById('cam-status');
+    videoImg.addEventListener('error', () => {
+      camStatus.textContent = 'Reconnecting stream...';
+      setTimeout(() => {
+        videoImg.src = `/video_feed?t=${Date.now()}`;
+      }, 2000);
+    });
+    videoImg.addEventListener('load', () => {
+      camStatus.textContent = 'Streaming /video_feed';
+    });
+
+    pollStatus();
+    pollStatsAndEvents();
+    setInterval(pollStatus, 1000);
+    setInterval(pollStatsAndEvents, 5000);
+  </script>
+</body>
+</html>

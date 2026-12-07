@@ -1,0 +1,7 @@
+opencv-python
+mediapipe
+numpy
+flask
+pyserial
+requests
+python-dotenv
